@@ -51,7 +51,7 @@
       "editor/title": [
         {
           "command": "translateLink.openMarkdownPreview",
-          "when": "resourceLangId == markdown",
+          "when": "resourceLangId == markdown || resourceExtname == .md",
           "group": "navigation"
         }
       ]
