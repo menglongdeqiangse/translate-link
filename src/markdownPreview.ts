@@ -5,6 +5,7 @@ import {
   type MarkdownPreviewSession,
 } from './markdown/follow.js';
 import { PreviewLifecycles } from './markdown/lifecycle.js';
+import { isMarkdownSource } from './markdown/sourceFile.js';
 import { parseMarkdownSegments } from './markdown/segments.js';
 import { buildSnapshot } from './markdown/snapshot.js';
 import { createConcurrencyGate } from './markdown/translate.js';
@@ -312,7 +313,7 @@ export function registerMarkdownPreviewFeature(
     if (event.document.uri.scheme !== 'file') {
       return;
     }
-    if (event.document.languageId !== 'markdown') {
+    if (!isMarkdownSource(event.document.uri.path, event.document.languageId)) {
       return;
     }
     const session = sessions.get(buildPreviewUri(event.document.uri).toString());
@@ -364,11 +365,12 @@ export function registerMarkdownPreviewFeature(
         uri !== undefined && uri.scheme === 'file' ? uri : undefined;
       if (source === undefined) {
         // 命令面板入口:取活动编辑器,仅 Markdown 文件可见入口的兜底判定
+        // (#13:按扩展名判定,兼容被注册为 skill 等语言的 .md 文件)
         const editor = vscode.window.activeTextEditor;
         source =
           editor !== undefined &&
-          editor.document.languageId === 'markdown' &&
-          editor.document.uri.scheme === 'file'
+          editor.document.uri.scheme === 'file' &&
+          isMarkdownSource(editor.document.uri.path, editor.document.languageId)
             ? editor.document.uri
             : undefined;
       }

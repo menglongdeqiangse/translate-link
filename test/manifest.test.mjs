@@ -22,12 +22,13 @@ test('命令「翻译浏览」已声明且归类 Translate Link', () => {
   assert.equal(cmd.category, 'Translate Link');
 });
 
-test('编辑器标题栏入口仅 Markdown 文件可见(resourceLangId 门控)', () => {
+test('编辑器标题栏入口按语言或扩展名可见(#13:语言 ID 或 .md 后缀任一命中)', () => {
   const entry = manifest.contributes.menus['editor/title']?.find(
     (m) => m.command === 'translateLink.openMarkdownPreview',
   );
   assert.ok(entry !== undefined, 'editor/title 菜单应包含预览命令');
-  assert.equal(entry.when, 'resourceLangId == markdown');
+  // skill 等被其他扩展劫持语言的 .md 文件,靠 resourceExtname 兜底可见
+  assert.equal(entry.when, 'resourceLangId == markdown || resourceExtname == .md');
 });
 
 test('配置 translateLink.markdown.concurrency 已声明,默认 4,带中文说明', () => {
