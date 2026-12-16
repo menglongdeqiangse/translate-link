@@ -49,6 +49,26 @@ test('配置 translateLink.markdown.confirmThreshold 已声明,默认 300,说明
   assert.match(prop.description, /0/);
 });
 
+test('配置 translateLink.markdown.previewLayout 已声明,默认 bilingual,支持 translatedOnly', () => {
+  const prop =
+    manifest.contributes.configuration.properties['translateLink.markdown.previewLayout'];
+  assert.ok(prop !== undefined, 'configuration 应包含 translateLink.markdown.previewLayout');
+  assert.equal(prop.type, 'string');
+  assert.deepEqual(prop.enum, ['bilingual', 'translatedOnly']);
+  assert.equal(prop.default, 'bilingual');
+  assert.match(prop.description, /双语/);
+  assert.match(prop.description, /译文/);
+});
+
+test('命令「切换双语/仅译文」已声明且归类 Translate Link', () => {
+  const cmd = manifest.contributes.commands.find(
+    (c) => c.command === 'translateLink.toggleMarkdownPreviewLayout',
+  );
+  assert.ok(cmd !== undefined, 'contributes.commands 应包含 translateLink.toggleMarkdownPreviewLayout');
+  assert.equal(cmd.title, '切换双语/仅译文');
+  assert.equal(cmd.category, 'Translate Link');
+});
+
 // 发布链路回归锁定：以下三项任一缺失都会让 Marketplace 发布失败或产出装不上的包。
 // 完整 ID 见 menglongdeqiangse.translate-link（Marketplace 上的真实 publisher）。
 

@@ -7,7 +7,7 @@ import {
 import { PreviewLifecycles } from './markdown/lifecycle.js';
 import { isMarkdownSource } from './markdown/sourceFile.js';
 import { parseMarkdownSegments } from './markdown/segments.js';
-import { buildSnapshot } from './markdown/snapshot.js';
+import { buildSnapshot, type PreviewLayout } from './markdown/snapshot.js';
 import { createConcurrencyGate } from './markdown/translate.js';
 import type { TranslateResult } from './types.js';
 
@@ -76,6 +76,8 @@ export interface MarkdownPreviewDeps {
   getConcurrency(): number;
   /** 成本确认阈值(translateLink.markdown.confirmThreshold,0 = 关闭确认) */
   getConfirmThreshold(): number;
+  /** 呈现形态(translateLink.markdown.previewLayout):双语对照或纯译文 */
+  getPreviewLayout(): PreviewLayout;
 }
 
 export function registerMarkdownPreviewFeature(
@@ -145,7 +147,9 @@ export function registerMarkdownPreviewFeature(
     // 有轮(渐进刷新重入)时不动,防重复开轮
     await session.ensureStarted();
     const round = session.currentRound();
-    return round === null ? '' : buildSnapshot(round.segments, round.blocks);
+    return round === null
+      ? ''
+      : buildSnapshot(round.segments, round.blocks, deps.getPreviewLayout());
   };
 
   const provider: vscode.TextDocumentContentProvider = {
@@ -335,6 +339,21 @@ export function registerMarkdownPreviewFeature(
     }
   });
 
+  // 形态切换:预览形态配置变化 → 已打开的预览即时重组装快照(不重翻、不发
+  // 请求)。与语言联动不同,状态表与译文全部保留,只需重新 fire 一次刷新
+  const previewLayoutWatcher = vscode.workspace.onDidChangeConfiguration((event) => {
+    if (!event.affectsConfiguration('translateLink.markdown.previewLayout')) {
+      return;
+    }
+    for (const key of sessions.keys()) {
+      const uri = vscode.Uri.parse(key);
+      // 先装载虚拟文档(静置时可能已被文档池回收),fire 才对池中文档生效
+      void Promise.resolve(vscode.workspace.openTextDocument(uri))
+        .then(() => change.fire(uri))
+        .catch(() => undefined);
+    }
+  });
+
   /**
    * 打开预览标签并登记其标题(归属配对用):先装载虚拟文档(触发 provider
    * 首开与后台翻译),再执行内置锁定预览命令;预览标签建立是异步的,等它
@@ -422,6 +441,7 @@ export function registerMarkdownPreviewFeature(
     tabsWatcher,
     docWatcher,
     languageWatcher,
+    previewLayoutWatcher,
     fileChange,
     // 卸载时清空待触发的延迟 fire 定时器
     new vscode.Disposable(() => {

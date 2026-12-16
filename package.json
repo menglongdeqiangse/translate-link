@@ -39,6 +39,11 @@
         "command": "translateLink.openMarkdownPreview",
         "title": "翻译浏览",
         "category": "Translate Link"
+      },
+      {
+        "command": "translateLink.toggleMarkdownPreviewLayout",
+        "title": "切换双语/仅译文",
+        "category": "Translate Link"
       }
     ],
     "menus": {
@@ -103,6 +108,19 @@
           "type": "number",
           "default": 300,
           "description": "Markdown 翻译预览的成本确认阈值：可翻译块数超过该值时，打开预览前先弹通知确认（显示块数与预计请求数），避免巨型文档带来意外花费。设为 0 关闭确认，直接开始翻译。"
+        },
+        "translateLink.markdown.previewLayout": {
+          "type": "string",
+          "enum": [
+            "bilingual",
+            "translatedOnly"
+          ],
+          "enumDescriptions": [
+            "原文在上、译文在下对照显示（默认）",
+            "仅显示译文，隐藏原文"
+          ],
+          "default": "bilingual",
+          "description": "Markdown 翻译预览的呈现形态：bilingual 为双语对照（原文块与弱化译文块上下排列），translatedOnly 为纯译文。已打开的预览切换后即时生效，无需重翻。"
         }
       }
     }

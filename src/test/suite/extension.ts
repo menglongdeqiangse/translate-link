@@ -63,6 +63,8 @@ export async function run(): Promise<void> {
     'translateLink.translateSelection',
     'translateLink.selectTargetLanguage',
     'translateLink.setApiKey',
+    'translateLink.openMarkdownPreview',
+    'translateLink.toggleMarkdownPreviewLayout',
     // hover 卡片上的内部命令（command URI 按钮调用）
     'translateLink._copyText',
     'translateLink._replaceRange',
@@ -113,6 +115,12 @@ export async function run(): Promise<void> {
       cfg.inspect<number>('markdown.confirmThreshold')?.defaultValue,
       300,
       'markdown.confirmThreshold 默认值应为 300',
+    );
+    // 呈现形态(双语对照):默认 bilingual
+    assert.equal(
+      cfg.inspect<string>('markdown.previewLayout')?.defaultValue,
+      'bilingual',
+      'markdown.previewLayout 默认值应为 bilingual',
     );
 
     // 临时 Markdown 源文件：结构保护元素(代码块/front matter)+ 可翻译文本

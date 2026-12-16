@@ -2,6 +2,11 @@ import * as vscode from 'vscode';
 import { SingleFlightCache } from './cache.js';
 import { registerHoverFeature } from './hover.js';
 import { registerMarkdownPreviewFeature } from './markdownPreview.js';
+import {
+  DEFAULT_PREVIEW_LAYOUT,
+  togglePreviewLayout,
+  type PreviewLayout,
+} from './markdown/snapshot.js';
 import { languageLabel, languageShort, languages } from './languages.js';
 import { getDefaultProvider } from './providers/registry.js';
 import { getTranslatableSelection } from './selection.js';
@@ -69,6 +74,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }),
   });
 
+  const getPreviewLayout = (): PreviewLayout =>
+    readConfig<PreviewLayout>('markdown.previewLayout', DEFAULT_PREVIEW_LAYOUT);
+
   // Markdown 翻译预览：虚拟译文文档 + 内置预览渲染，块翻译走同一缓存入口
   registerMarkdownPreviewFeature(context, {
     translate: (text) =>
@@ -79,6 +87,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }),
     getConcurrency: () => readConfig<number>('markdown.concurrency', 4),
     getConfirmThreshold: () => readConfig<number>('markdown.confirmThreshold', 300),
+    getPreviewLayout,
   });
 
   // 状态栏（左侧对齐）：图标 + 目标语言短名，点击切换目标语言
@@ -141,6 +150,30 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   });
 
+  // 一键切换 Markdown 预览形态:双语对照 ↔ 纯译文(已开预览经配置监听即时重组装)
+  const toggleLayoutCmd = vscode.commands.registerCommand(
+    'translateLink.toggleMarkdownPreviewLayout',
+    async () => {
+      const current = getPreviewLayout();
+      const next = togglePreviewLayout(current);
+      const config = vscode.workspace.getConfiguration('translateLink');
+      const inspected = config.inspect<PreviewLayout>('markdown.previewLayout');
+      // 写回当前生效的配置层:工作区/工作区文件夹已覆盖时写 Global 不会生效
+      const target =
+        inspected?.workspaceFolderValue !== undefined
+          ? vscode.ConfigurationTarget.WorkspaceFolder
+          : inspected?.workspaceValue !== undefined
+            ? vscode.ConfigurationTarget.Workspace
+            : vscode.ConfigurationTarget.Global;
+      await config.update('markdown.previewLayout', next, target);
+      vscode.window.showInformationMessage(
+        next === 'bilingual'
+          ? 'Markdown 翻译预览：已切换为双语对照'
+          : 'Markdown 翻译预览：已切换为仅译文',
+      );
+    },
+  );
+
   // API key 只存 SecretStorage，不落盘明文；输入空串视为清除
   const setKeyCmd = vscode.commands.registerCommand('translateLink.setApiKey', async () => {
     const key = await vscode.window.showInputBox({
@@ -160,7 +193,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   });
 
-  context.subscriptions.push(statusItem, configWatcher, translateCmd, pickCmd, setKeyCmd, channel);
+  context.subscriptions.push(
+    statusItem,
+    configWatcher,
+    translateCmd,
+    pickCmd,
+    toggleLayoutCmd,
+    setKeyCmd,
+    channel,
+  );
 }
 
 export function deactivate(): void {}

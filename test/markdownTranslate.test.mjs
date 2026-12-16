@@ -295,7 +295,7 @@ test('真实 README:端到端翻译后行内元素完好(代码/URL/图片/标�
   const blocks = new Map(
     [...results].map(([index, translated]) => [index, { state: 'translated', translated }]),
   );
-  const snapshot = buildSnapshot(segments, blocks);
+  const snapshot = buildSnapshot(segments, blocks, 'translatedOnly');
   // 行数不变:同步滚动与结构稳定的前提
   assert.equal(snapshot.split('\n').length, readmeSource.split('\n').length);
   // 行内代码原样
@@ -321,4 +321,28 @@ test('真实 README:端到端翻译后行内元素完好(代码/URL/图片/标�
   assert.ok(snapshot.includes('| --- | --- | --- | --- |'));
   // 块级结构:front matter 与围栏不进送翻文本
   assert.ok(snapshot.includes('title: Sample Project'));
+});
+
+
+test('真实 README:默认双语对照形态同时保留原文与译文,结构保护只出现一次', async () => {
+  const segments = parseMarkdownSegments(readmeSource);
+  const results = await translateJobs(collectJobs(segments), {
+    translate: prefixEachLine('[译]'),
+    concurrency: 4,
+  });
+  const blocks = new Map(
+    [...results].map(([index, translated]) => [index, { state: 'translated', translated }]),
+  );
+  const snapshot = buildSnapshot(segments, blocks);
+  // 原文保留
+  assert.ok(snapshot.includes('# Sample Project\n'));
+  // 译文以弱化段落在原文之后出现(列表/标题/段落)
+  assert.ok(snapshot.includes('[译]Sample Project'));
+  assert.ok(snapshot.includes('[译]A fast'));
+  // 代码块只出现一次(结构保护不对照)
+  assert.equal(snapshot.split('sample --watch src/').length - 1, 1);
+  // 表格邻接块被豁免:只呈现译文、不重复原文表头
+  const lines = snapshot.split('\n');
+  assert.ok(lines.includes('[译]| Option | Type | Default | Description |'), '表头应只呈现译文');
+  assert.ok(!lines.includes('| Option | Type | Default | Description |'), '表头原文不应重复对照');
 });
