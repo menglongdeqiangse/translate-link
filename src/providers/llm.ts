@@ -59,6 +59,21 @@ class BadRequestError extends Error {
   }
 }
 
+type FetchLike = typeof fetch;
+
+/**
+ * 取原生 fetch。VS Code 扩展宿主会把 globalThis.fetch 换成代理感知版本：
+ * 它先异步解析代理（resolveProxyURL）再发真正请求；部分版本（实测 1.151
+ * 扩展开发宿主）该解析会永久挂起，而且 AbortController 打断不了（请求根本
+ * 没发出去），表现为翻译永远转圈。扩展宿主把原生 fetch 暴露在
+ * __vscodeOriginalFetch 上，存在就优先用它；普通 Node/单测环境回退到全局
+ * fetch（单测据此替换 stub）。
+ */
+function resolveFetch(): FetchLike {
+  const g = globalThis as { __vscodeOriginalFetch?: FetchLike; fetch: FetchLike };
+  return typeof g.__vscodeOriginalFetch === 'function' ? g.__vscodeOriginalFetch : g.fetch;
+}
+
 export function createLlmProvider(deps: LlmDeps): TranslationProvider {
   const requestOnce = async (
     req: TranslateRequest,
@@ -89,8 +104,12 @@ export function createLlmProvider(deps: LlmDeps): TranslationProvider {
       body.reasoning_effort = 'none'; // OpenRouter 等网关风格
     }
 
-    // 请求超时：fetch 原生无超时，挂死的服务会让 hover 无限转圈
+    // 请求超时：fetch 原生无超时，挂死的服务会让 hover/预览无限转圈。
+    // 定时器覆盖到响应体读取完成（res.json()），不只到拿到响应头——响应头
+    // 已回但响应体停滞同样会让请求永不 settle。
     const timeoutMs = deps.getTimeoutMs?.() ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const timeoutError = (): Error =>
+      new Error(`LLM 服务 ${Math.round(timeoutMs / 1000)} 秒内无响应（超时），请检查网络或服务状态`);
     let timedOut = false;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
@@ -98,42 +117,47 @@ export function createLlmProvider(deps: LlmDeps): TranslationProvider {
       ctrl.abort();
     }, timeoutMs);
 
-    let res: Response;
-    try {
-      res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: ctrl.signal,
-      });
-    } catch (err) {
-      if (timedOut) {
-        throw new Error(`LLM 服务 ${Math.round(timeoutMs / 1000)} 秒内无响应（超时），请检查网络或服务状态`);
-      }
-      throw new Error(`无法连接 ${baseUrl}：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      clearTimeout(timer);
-    }
-    if (res.status === 400) {
-      throw new BadRequestError(
-        'LLM 服务拒绝请求（HTTP 400），请检查 baseUrl 与 model 是否匹配所选服务',
-        withThinkingParams,
-      );
-    }
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('API Key 无效或无权限（HTTP 401/403），请重新运行「设置 LLM API Key」检查密钥');
-    }
-    if (res.status === 429) {
-      throw new Error('请求过于频繁或额度不足（HTTP 429），请稍后再试');
-    }
-    if (!res.ok) {
-      throw new Error(`LLM 服务返回 HTTP ${res.status}`);
-    }
     let json: unknown;
     try {
-      json = await res.json();
-    } catch {
-      throw new Error('LLM 服务返回了无法解析的内容');
+      let res: Response;
+      try {
+        res = await resolveFetch()(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+      } catch (err) {
+        if (timedOut) {
+          throw timeoutError();
+        }
+        throw new Error(`无法连接 ${baseUrl}：${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (res.status === 400) {
+        throw new BadRequestError(
+          'LLM 服务拒绝请求（HTTP 400），请检查 baseUrl 与 model 是否匹配所选服务',
+          withThinkingParams,
+        );
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new Error('API Key 无效或无权限（HTTP 401/403），请重新运行「设置 LLM API Key」检查密钥');
+      }
+      if (res.status === 429) {
+        throw new Error('请求过于频繁或额度不足（HTTP 429），请稍后再试');
+      }
+      if (!res.ok) {
+        throw new Error(`LLM 服务返回 HTTP ${res.status}`);
+      }
+      try {
+        json = await res.json();
+      } catch {
+        if (timedOut) {
+          throw timeoutError();
+        }
+        throw new Error('LLM 服务返回了无法解析的内容');
+      }
+    } finally {
+      clearTimeout(timer);
     }
     return parseChatCompletion(json);
   };

@@ -121,18 +121,31 @@ export function registerMarkdownPreviewFeature(
           .run(() => deps.translate(text))
           .then((result) => result.translated),
       getConcurrency: deps.getConcurrency,
-      // 每次状态表变化(建轮 1 次 + 每块终态 1 次)fire 预览刷新。
-      // fire 前先确保虚拟文档在池:静置(两次内容变化之间的在途间隙)时
-      // VSCode 会回收自定义 scheme 文档,fire 只对池中文档生效——重新装载
-      // (幂等,provider 按当前状态出快照)再 fire,渐进刷新才不断链
-      onStateChanged: () => {
-        void Promise.resolve(vscode.workspace.openTextDocument(previewUri))
-          .then(() => change.fire(previewUri))
-          .catch(() => undefined);
-      },
+      // 每次状态表变化(建轮 1 次 + 每块终态 1 次)fire 预览刷新(见 pushPreviewUpdate)
+      onStateChanged: () => pushPreviewUpdate(previewUri),
     });
     sessions.set(key, session);
     return session;
+  };
+
+  /**
+   * 把一次快照变化推给内置 Markdown 预览,三步缺一不可:
+   * 1. 先确保虚拟文档在池:静置(两次内容变化之间的在途间隙)时 VSCode 会
+   *    回收自定义 scheme 文档,fire 只对池中文档生效——重新装载(幂等,
+   *    provider 按当前状态出快照)再 fire,渐进刷新才不断链;
+   * 2. change.fire:通知 VSCode 重取 provider 内容(虚拟文档文本更新);
+   * 3. `markdown.preview.refresh`:光 fire 不会触发
+   *    workspace.onDidChangeTextDocument,而内置预览只靠该事件刷新 webview,
+   *    不补这一步预览会永远停在首开快照(每块都卡在转圈标记)。
+   *    内置命令会清缓存并 debounce 刷新所有预览,逐块高频调用会被合并。
+   */
+  const pushPreviewUpdate = (uri: vscode.Uri): void => {
+    void Promise.resolve(vscode.workspace.openTextDocument(uri))
+      .then(async () => {
+        change.fire(uri);
+        await vscode.commands.executeCommand('markdown.preview.refresh');
+      })
+      .catch(() => undefined);
   };
 
   /**
@@ -176,7 +189,7 @@ export function registerMarkdownPreviewFeature(
       // 预览标签已关(登记撤销):不再 fire——此刻 fire 只会重跑 provider,
       // 会话已删则被重建,形成「幽灵会话」重发全量任务
       if (lifecycles.isOpen(key)) {
-        change.fire(uri);
+        pushPreviewUpdate(uri);
       }
     }, REFIRE_DELAY_MS);
     refireTimers.set(key, timer);
@@ -346,11 +359,7 @@ export function registerMarkdownPreviewFeature(
       return;
     }
     for (const key of sessions.keys()) {
-      const uri = vscode.Uri.parse(key);
-      // 先装载虚拟文档(静置时可能已被文档池回收),fire 才对池中文档生效
-      void Promise.resolve(vscode.workspace.openTextDocument(uri))
-        .then(() => change.fire(uri))
-        .catch(() => undefined);
+      pushPreviewUpdate(vscode.Uri.parse(key));
     }
   });
 

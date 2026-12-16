@@ -218,3 +218,54 @@ test('正常请求不受超时机制影响：headers 超时定时器不泄漏误
     restore();
   }
 });
+
+test('VS Code 扩展宿主：优先用原生 __vscodeOriginalFetch，绕开会永久挂起的补丁 fetch', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  const originalNative = globalThis.__vscodeOriginalFetch;
+  // 模拟 VS Code 1.151 扩展宿主：补丁 fetch 在代理解析阶段永久挂起且不响应 abort
+  globalThis.fetch = () => new Promise(() => {});
+  globalThis.__vscodeOriginalFetch = async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 200, json: async () => OK_BODY };
+  };
+  try {
+    const provider = createLlmProvider({ ...BASE_DEPS, getApiKey: () => Promise.resolve('sk-test') });
+    const r = await provider.translate({ text: 'hello', from: 'auto', to: 'zh-CN' });
+    assert.equal(r.translated, '你好，世界');
+    assert.equal(calls.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalNative === undefined) {
+      delete globalThis.__vscodeOriginalFetch;
+    } else {
+      globalThis.__vscodeOriginalFetch = originalNative;
+    }
+  }
+});
+
+test('请求超时覆盖响应体读取：响应头已回但响应体挂住也会超时报错', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (_url, init) =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    });
+  try {
+    const provider = createLlmProvider({
+      ...BASE_DEPS,
+      getApiKey: () => Promise.resolve('sk-test'),
+      getTimeoutMs: () => 20,
+    });
+    await assert.rejects(
+      () => provider.translate({ text: 'hello', from: 'auto', to: 'zh-CN' }),
+      /秒内无响应（超时）/,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
